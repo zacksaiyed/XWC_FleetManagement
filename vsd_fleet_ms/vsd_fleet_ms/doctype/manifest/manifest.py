@@ -338,6 +338,17 @@ def create_cargo_registration_from_manifest(manifest_name):
 @frappe.whitelist()
 def add_to_existing_manifest(args_array):
     args_dict = json.loads(args_array)
+    source_registration = frappe.get_doc(
+        "Cargo Registration", args_dict.get("parent_doctype_name")
+    )
+    source_registration.check_permission("read")
+    source_cargo = next(
+        (row for row in source_registration.cargo_details
+         if row.name == args_dict.get("cargo_id")),
+        None,
+    )
+    if source_cargo is None:
+        frappe.throw("The selected cargo does not belong to this Cargo Registration.")
     manifest = frappe.get_doc("Manifest", args_dict.get("manifest"))
     manifest.cargo_registration = args_dict.get("parent_doctype_name")
     manifest.append(
@@ -359,6 +370,9 @@ def add_to_existing_manifest(args_array):
             "container_number": args_dict.get("container_number"),
             "cargo_loading_city": args_dict.get("cargo_loading_city"),
             "cargo_location_country": args_dict.get("cargo_location_country"),
+            "service_item": source_cargo.service_item,
+            "currency": source_cargo.currency,
+            "rate": source_cargo.rate,
         },
     )
     if manifest.save():
@@ -384,6 +398,17 @@ def add_to_existing_manifest(args_array):
 @frappe.whitelist()
 def create_new_manifest(args_array):
     args_dict = json.loads(args_array)
+    source_registration = frappe.get_doc(
+        "Cargo Registration", args_dict.get("parent_doctype_name")
+    )
+    source_registration.check_permission("read")
+    source_cargo = next(
+        (row for row in source_registration.cargo_details
+         if row.name == args_dict.get("cargo_id")),
+        None,
+    )
+    if source_cargo is None:
+        frappe.throw("The selected cargo does not belong to this Cargo Registration.")
     manifest = frappe.new_doc("Manifest")
     manifest.route = args_dict.get("cargo_route")
     manifest.cargo_registration = args_dict.get("parent_doctype_name")
@@ -407,6 +432,9 @@ def create_new_manifest(args_array):
             "container_number": args_dict.get("container_number"),
             "cargo_loading_city": args_dict.get("cargo_loading_city"),
             "cargo_location_country": args_dict.get("cargo_location_country"),
+            "service_item": source_cargo.service_item,
+            "currency": source_cargo.currency,
+            "rate": source_cargo.rate,
         },
     )
     manifest.save()

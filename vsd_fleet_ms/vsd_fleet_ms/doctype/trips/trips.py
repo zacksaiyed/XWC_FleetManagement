@@ -252,6 +252,16 @@ def create_vehicle_trip_from_manifest(args_array):
     args_dict = json.loads(args_array)
     manifest = frappe.get_doc("Manifest", args_dict.get("manifest_name"))
     vehicle_trip = frappe.new_doc("Trips")
+    if manifest.cargo_registration:
+        source_registration = frappe.get_doc(
+            "Cargo Registration", manifest.cargo_registration
+        )
+        source_registration.check_permission("read")
+        vehicle_trip.company = source_registration.company
+    if not vehicle_trip.company or frappe.db.get_value(
+        "Company", vehicle_trip.company, "is_group"
+    ):
+        frappe.throw("Please select an operating company on the source Cargo Registration.")
     vehicle_trip.manifest = args_dict.get("manifest_name")
     vehicle_trip.route = args_dict.get("trip_route") or manifest.route
     vehicle_trip.transporter_type = args_dict.get("transporter_type")
@@ -274,6 +284,7 @@ def create_vehicle_trip_from_manifest(args_array):
 
         if args_dict.get("transporter_type") == "In House":
             funds_args = {
+                "company": vehicle_trip.company,
                 "reference_doctype": "Trips",
                 "reference_docname": vehicle_trip.name,
                 "manifest": args_dict.get("manifest_name"),
