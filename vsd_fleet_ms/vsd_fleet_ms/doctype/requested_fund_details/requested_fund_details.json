@@ -341,7 +341,6 @@
    "options": "Expense\nEmployee Advance",
    "default": "Expense",
    "description": "Employee Advance is money to be settled against actual expenses; automation currently supports Trips in company currency.",
-   "fetch_from": "expense_type.fund_type",
    "read_only_depends_on": "eval:doc.request_status == \"Approved\""
   },
   {

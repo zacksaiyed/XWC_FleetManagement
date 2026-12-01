@@ -301,8 +301,16 @@ def guard_trip(doc, method=None):
             row = current.get(name)
             if not row or doc.company != frappe.db.get_value("Trips", doc.name, "company"):
                 frappe.throw(_("A linked advance fund row cannot be removed or moved to another company."))
-            if any(row.get(k) != old.get(k) for k in protected):
-                frappe.throw(_("Approved advance instructions and links cannot be edited. Use the native cancellation workflow."))
+            def comparable(record, key):
+                value = record.get(key)
+                return flt(value, 6) if key == "request_amount" else (value or None)
+
+            changed = [k for k in protected if comparable(row, k) != comparable(old, k)]
+            if changed:
+                frappe.throw(_(
+                    "Approved advance row {0} cannot be edited. Changed fields: {1}. "
+                    "Refresh the trip if its saved links were updated in another session."
+                ).format(old.name, ", ".join(changed)))
     for row in current.values():
         if not is_advance(row):
             continue

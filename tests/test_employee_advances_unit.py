@@ -4,6 +4,7 @@ These exercise service decisions, not native GL posting or MariaDB row locking.
 The manual/integration checks in docs/EMPLOYEE_ADVANCES.md remain required.
 """
 import importlib.util
+import json
 import sys
 import types
 import unittest
@@ -46,6 +47,7 @@ class AdvanceTests(unittest.TestCase):
         self.company = Record(name="Company-TZ", default_currency="TZS", is_group=0,
             default_employee_advance_account="Advances-TZ", cost_center="Main-TZ")
         self.records = {
+            ("Trips", self.trip.name): self.trip,
             ("Requested Payment", self.request.name): self.request,
             ("Requested Fund Details", self.row.name): self.row,
             ("Employee", self.employee.name): self.employee,
@@ -262,6 +264,32 @@ class AdvanceTests(unittest.TestCase):
         self.assertEqual(len(self.created), 2)
         self.assertEqual(self.row.employee_advance, advance.name)
         self.assertEqual(self.row.journal_entry, journal.name)
+
+    def test_new_pending_row_can_be_added_beside_an_adopted_paid_row(self):
+        self.row.update(employee_advance="EA-paid", journal_entry="JE-paid", request_status="Approved")
+        existing = Record(self.row)
+        existing.request_amount = "250000.000"
+        pending = Record(self.row)
+        pending.update(name="new-fund-row", employee_advance="", journal_entry="",
+                       request_status="Requested", request_amount=100)
+        self.trip[self.service.FUND_TABLE] = [existing, pending]
+        self.service.guard_trip(self.trip)
+        self.assertEqual(existing.employee_advance, "EA-paid")
+        self.assertEqual(pending.request_amount, 100)
+
+    def test_real_changes_to_approved_classification_still_blocked(self):
+        self.row.update(employee_advance="EA-paid", journal_entry="JE-paid", request_status="Approved")
+        existing = Record(self.row)
+        existing.fund_type = "Expense"
+        self.trip[self.service.FUND_TABLE] = [existing]
+        with self.assertRaisesRegex(ValidationError, "fund_type"):
+            self.service.guard_trip(self.trip)
+
+    def test_explicit_fund_type_is_not_refetched_from_the_expense_master(self):
+        path = Path(__file__).parents[1] / "vsd_fleet_ms/vsd_fleet_ms/doctype/requested_fund_details/requested_fund_details.json"
+        metadata = json.loads(path.read_text())
+        field = next(f for f in metadata["fields"] if f["fieldname"] == "fund_type")
+        self.assertNotIn("fetch_from", field)
 
 
 if __name__ == "__main__":

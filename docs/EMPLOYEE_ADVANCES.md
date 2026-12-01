@@ -96,7 +96,7 @@ the guard with SQL.
 python -m unittest discover -s tests -p 'test_employee_advances_unit.py' -v
 ```
 
-17 isolated regression cases passed during preparation. These use an in-memory
+20 isolated regression cases passed during preparation. These use an in-memory
 test double and exercise the service's creation/retry decisions, mapping,
 validation, status totals, cancellation guards and adoption. Python compilation
 and JavaScript syntax checks also passed. They do **not** prove migration,
@@ -165,3 +165,18 @@ not a production release. It does not fix all upstream Fleet guest endpoints,
 accounting reports, multi-currency logic, tax/payroll policy or other unrelated
 issues. It does not initiate an external bank transfer. The POC backup before
 installation is `20261130_193243` (site elite-poc.localhost).
+
+## Save correction after the first POC check
+
+Fund Type on Requested Fund Details no longer uses `fetch_from` on the expense
+master. Classification is an explicit row decision; Trips still copies the
+master classification when generating new rows in `set_expenses`. This avoids
+an expense master resetting the adopted/approved row's classification while a
+trip is saved. Manual new rows must explicitly select Employee Advance.
+
+The protection comparison normalizes numeric amount values and empty optional
+values. It still blocks actual changes to approved financial instructions and
+now identifies the source row and changed fields. A regression case adds a new
+pending TZS 100 row beside an adopted TZS 250,000 row without changing the paid
+row. Refresh an old Trip form after adopting links; stale forms must not erase
+newly persisted links. This correction requires migration to update metadata.
