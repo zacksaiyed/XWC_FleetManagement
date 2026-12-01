@@ -10,6 +10,7 @@
  "field_order": [
   "expense_details_section",
   "description",
+  "fund_type",
   "currency",
   "column_break_d5ipf",
   "fixed_value",
@@ -47,7 +48,7 @@
    "fieldtype": "Link",
    "label": "Expense Account",
    "options": "Account",
-   "reqd": 1
+   "mandatory_depends_on": "eval:doc.fund_type != \"Employee Advance\""
   },
   {
    "fieldname": "expense_details_section",
@@ -73,6 +74,14 @@
    "label": "Cash / Bank Account",
    "options": "Account",
    "reqd": 1
+  },
+  {
+   "fieldname": "fund_type",
+   "fieldtype": "Select",
+   "label": "Fund Type",
+   "options": "Expense\nEmployee Advance",
+   "default": "Expense",
+   "description": "Employee Advance is money to be settled against actual expenses; automation currently supports Trips in company currency."
   }
  ],
  "index_web_pages_for_search": 1,

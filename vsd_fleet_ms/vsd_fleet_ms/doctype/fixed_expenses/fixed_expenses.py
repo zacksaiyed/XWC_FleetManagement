@@ -5,7 +5,9 @@ import frappe
 from frappe.model.document import Document
 
 class FixedExpenses(Document):
-	pass
+    def validate(self):
+        if self.get("fund_type") != "Employee Advance" and not self.expense_account:
+            frappe.throw("Expense Account is required for an Expense fund type.")
 	
 
 @frappe.whitelist()	

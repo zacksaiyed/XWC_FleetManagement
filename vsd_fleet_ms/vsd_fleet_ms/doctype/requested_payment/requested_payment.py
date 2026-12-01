@@ -21,7 +21,19 @@ from erpnext.accounts.doctype.budget.budget import validate_expense_against_budg
 
 class RequestedPayment(Document):
     def onload(self):
-        pass
+        from vsd_fleet_ms.employee_advances import get_summary
+        summary = get_summary(self)
+        self.set_onload("employee_advances", summary)
+        if summary["enabled"]:
+            self.approval_status = summary["approval_status"]
+            self.payment_status = summary["payment_status"]
+
+    def validate(self):
+        from vsd_fleet_ms.employee_advances import get_summary
+        summary = get_summary(self)
+        if summary["enabled"]:
+            self.approval_status = summary["approval_status"]
+            self.payment_status = summary["payment_status"]
 
     def get_all_children(self, parenttype=None):
         # For getting children
@@ -283,6 +295,9 @@ def recommend_request(**args):
     # return args.request_docname
     # Mark the request as open
     doc = frappe.get_doc("Requested Fund Details", args.request_docname)
+    from vsd_fleet_ms.employee_advances import is_advance
+    if is_advance(doc):
+        frappe.throw(_("Employee advances use the authenticated Approve/Reject actions."))
     doc.db_set("request_status", "Recommended")
     doc.db_set("request_hidden_status", "0")
     doc.db_set("recommended_by", args.user)
@@ -297,38 +312,17 @@ def recommend_against_request(**args):
     # return args.request_docname
     # Mark the request as open
     doc = frappe.get_doc("Requested Fund Details", args.request_docname)
+    from vsd_fleet_ms.employee_advances import is_advance
+    if is_advance(doc):
+        frappe.throw(_("Employee advances use the authenticated Approve/Reject actions."))
     doc.db_set("request_status", "Recommended Against")
     doc.db_set("request_hidden_status", "0")
     doc.db_set("recommended_by", args.user)
     return "Request Updated"
 
 
-@frappe.whitelist(allow_guest=True)
-def approve_request(**args):
-    args = frappe._dict(args)
-
-    # frappe.db.sql("UPDATE `tabRequested Funds Details` SET request_status = 'Approved', request_hidden_status = 0 WHERE name = %s", args.request_docname)
-    # return args.request_docname
-    # Mark the request as open
-    doc = frappe.get_doc("Requested Fund Details", args.request_docname)
-    doc.db_set("request_status", "Approved")
-    doc.db_set("request_hidden_status", "1")
-    doc.db_set("approved_by", args.user)
-    return "Request Updated"
 
 
-@frappe.whitelist(allow_guest=True)
-def reject_request(**args):
-    args = frappe._dict(args)
-
-    # frappe.db.sql("UPDATE `tabRequested Funds Details` SET request_status = 'Rejected', request_hidden_status = 0 WHERE name = %s", args.request_docname)
-    # return "OK"
-    # Mark the request as open
-    doc = frappe.get_doc("Requested Fund Details", args.request_docname)
-    doc.db_set("request_status", "Rejected")
-    doc.db_set("request_hidden_status", "2")
-    doc.db_set("approved_by", args.user)
-    return "Request Updated"
 
 
 @frappe.whitelist(allow_guest=True)
@@ -338,6 +332,9 @@ def accounts_approval(**args):
 
     if args.reference:
         reference = frappe.get_doc("Requested Fund Details", args.reference)
+        from vsd_fleet_ms.employee_advances import is_advance
+        if is_advance(reference):
+            frappe.throw(_("Employee advances use Disburse Funds and the linked native Journal Entry; direct Accounts Approval/Cancel is disabled."))
         if reference.request_status in ["Approved", "Accounts Cancelled"]:
             to_validate = [
                 {"fieldname": "posting_date", "label": "Posting Date"},
@@ -394,6 +391,9 @@ def accounts_cancel(**args):
 
     if args.reference:
         reference = frappe.get_doc("Requested Fund Details", args.reference)
+        from vsd_fleet_ms.employee_advances import is_advance
+        if is_advance(reference):
+            frappe.throw(_("Employee advances use Disburse Funds and the linked native Journal Entry; direct Accounts Approval/Cancel is disabled."))
 
         if reference.request_status == "Accounts Approved":
             paid_amount = get_paid_amount(
@@ -686,6 +686,12 @@ def update_payment_status(doc):
 @frappe.whitelist(allow_guest=True)
 def reference_payment(**args):
     args = frappe._dict(args)
+    if frappe.db.exists("Requested Payment", args.parent):
+        from vsd_fleet_ms.employee_advances import get_summary
+        request_doc = frappe.get_doc("Requested Payment", args.parent)
+        request_doc.check_permission("write")
+        if get_summary(request_doc)["enabled"]:
+            frappe.throw(_("Employee advances use native linked journals, not manually entered payment references."))
 
     request = frappe.new_doc("Reference Payments Table")
     request.update(
@@ -710,6 +716,11 @@ def reference_payment(**args):
 
 @frappe.whitelist(allow_guest=True)
 def make_payment(source_name, target_doc=None, ignore_permissions=False):
+    source = frappe.get_doc("Requested Payment", source_name)
+    source.check_permission("write")
+    from vsd_fleet_ms.employee_advances import get_summary
+    if get_summary(source)["enabled"]:
+        frappe.throw(_("Use Disburse Funds for this request's linked advance journals, not Make Payment."))
     pe = frappe.new_doc("Payment Entry")
     pe.payment_type = "Pay"
     pe.posting_date = nowdate()
@@ -725,11 +736,15 @@ def disburse_funds_for_trip_requests(requested_payment_name):
     from vsd_fleet_ms.vsd_fleet_ms.doctype.trips.trips import create_fund_jl
 
     requested_payment = frappe.get_doc("Requested Payment", requested_payment_name)
+    requested_payment.check_permission("write")
 
     if requested_payment.reference_doctype != "Trips":
         frappe.throw(_("Disbursement is only supported for Requested Payments linked to Trips."))
 
     trips_doc = frappe.get_doc("Trips", requested_payment.reference_docname)
+    trips_doc.check_permission("read")
+    if trips_doc.company != requested_payment.company:
+        frappe.throw(_("Trip and Requested Payment companies must match."))
     disbursed_rows = 0
     skipped_rows = 0
 
@@ -755,28 +770,31 @@ def disburse_funds_for_trip_requests(requested_payment_name):
     }
 
 
-@frappe.whitelist(allow_guest=True)
+@frappe.whitelist()
 def approve_request(**args):
+    from vsd_fleet_ms import employee_advances
+    employee_advances.require_approver()
     args = frappe._dict(args)
-    # Timestamp
-    ts = time.time()
-    timestamp = datetime.datetime.fromtimestamp(ts).strftime("%Y-%m-%d %H:%M:%S")
     doc = frappe.get_doc("Requested Fund Details", args.request_docname)
+    if employee_advances.is_advance(doc):
+        return employee_advances.approve(doc.name)
+    frappe.get_doc(doc.parenttype, doc.parent).check_permission("write")
     doc.db_set("request_status", "Approved")
-    doc.db_set("approved_by", args.user)
-    doc.db_set("approved_date", timestamp)
+    doc.db_set("approved_by", frappe.session.user)
+    doc.db_set("approved_date", nowdate())
     return "Request Updated"
 
 
-@frappe.whitelist(allow_guest=True)
+@frappe.whitelist()
 def reject_request(**args):
+    from vsd_fleet_ms import employee_advances
+    employee_advances.require_approver()
     args = frappe._dict(args)
-    # Timestamp
-    ts = time.time()
-    timestamp = datetime.datetime.fromtimestamp(ts).strftime("%Y-%m-%d %H:%M:%S")
-
     doc = frappe.get_doc("Requested Fund Details", args.request_docname)
+    if employee_advances.is_advance(doc):
+        return employee_advances.reject(doc.name)
+    frappe.get_doc(doc.parenttype, doc.parent).check_permission("write")
     doc.db_set("request_status", "Rejected")
-    doc.db_set("approved_by", args.user)
-    doc.db_set("approved_date", timestamp)
+    doc.db_set("approved_by", frappe.session.user)
+    doc.db_set("approved_date", nowdate())
     return "Request Updated"

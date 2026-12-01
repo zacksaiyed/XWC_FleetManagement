@@ -213,3 +213,25 @@ fixtures = [
         ],
     },
 ]
+
+# Native HRMS advances: custom fields are idempotent on install and migrate.
+after_install = "vsd_fleet_ms.employee_advances.setup_fields"
+after_migrate = "vsd_fleet_ms.employee_advances.setup_fields"
+doc_events.update({
+    "Trips": {
+        "validate": "vsd_fleet_ms.employee_advances.guard_trip",
+        "before_cancel": "vsd_fleet_ms.employee_advances.block_trip_removal",
+        "on_trash": "vsd_fleet_ms.employee_advances.block_trip_removal",
+    },
+    "Employee Advance": {
+        "validate": "vsd_fleet_ms.employee_advances.validate_advance",
+        "before_cancel": "vsd_fleet_ms.employee_advances.before_cancel_advance",
+        "on_trash": "vsd_fleet_ms.employee_advances.block_advance_delete",
+    },
+    "Journal Entry": {
+        "validate": "vsd_fleet_ms.employee_advances.validate_journal",
+        "on_submit": "vsd_fleet_ms.employee_advances.journal_event",
+        "on_cancel": "vsd_fleet_ms.employee_advances.journal_event",
+        "on_trash": "vsd_fleet_ms.employee_advances.block_journal_delete",
+    },
+})

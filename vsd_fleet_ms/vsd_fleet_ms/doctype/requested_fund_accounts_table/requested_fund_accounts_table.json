@@ -9,9 +9,11 @@
  "field_order": [
   "disburse_funds",
   "journal_entry",
+  "employee_advance",
   "section_break_4bitk",
   "requested_date",
   "expense_type",
+  "fund_type",
   "request_description",
   "request_amount",
   "request_currency",
@@ -137,7 +139,7 @@
    "fieldname": "expense_account",
    "fieldtype": "Link",
    "in_list_view": 1,
-   "label": "Expense Account",
+   "label": "Expense / Advance Account",
    "options": "Account",
    "reqd": 1
   },
@@ -303,7 +305,8 @@
    "fieldtype": "Link",
    "label": "Journal Entry",
    "options": "Journal Entry",
-   "read_only": 1
+   "read_only": 1,
+   "no_copy": 1
   },
   {
    "fieldname": "section_break_4bitk",
@@ -314,6 +317,24 @@
    "fieldtype": "Date",
    "label": "Required On Date",
    "read_only_depends_on": "eval:doc.request_status == \"Approved\""
+  },
+  {
+   "fieldname": "fund_type",
+   "fieldtype": "Select",
+   "label": "Fund Type",
+   "options": "Expense\nEmployee Advance",
+   "default": "Expense",
+   "description": "Employee Advance is money to be settled against actual expenses; automation currently supports Trips in company currency.",
+   "read_only": 1
+  },
+  {
+   "fieldname": "employee_advance",
+   "fieldtype": "Link",
+   "label": "Employee Advance",
+   "options": "Employee Advance",
+   "read_only": 1,
+   "no_copy": 1,
+   "depends_on": "eval:doc.employee_advance"
   }
  ],
  "index_web_pages_for_search": 1,

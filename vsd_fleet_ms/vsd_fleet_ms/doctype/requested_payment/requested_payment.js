@@ -56,6 +56,12 @@ frappe.ui.form.on("Requested Payment", {
       frm.events.show_hide_sections(frm);
     });
 
+    // Advance requests use server-side posted-JE totals; legacy code treats Draft JEs as Paid.
+    if (frm.doc.__onload && frm.doc.__onload.employee_advances && frm.doc.__onload.employee_advances.enabled) {
+      frm.events.render_advance_summary(frm);
+      return;
+    }
+
     //For total requested
     var total_request_tsh = 0;
     var total_request_usd = 0;
@@ -194,6 +200,23 @@ frappe.ui.form.on("Requested Payment", {
       },
       __("View"),
     );
+  },
+
+  render_advance_summary: function (frm) {
+    const summary = frm.doc.__onload.employee_advances;
+    const render = (label, amounts) => {
+      const values = Object.entries(amounts || {}).map(([currency, amount]) =>
+        `${frappe.utils.escape_html(currency)} ${Number(amount).toLocaleString()}`
+      ).join("<br>") || "0";
+      return `<p class="text-muted small">${__(label)}</p><b>${values}</b>`;
+    };
+    frm.get_field("request_total_amount").$wrapper.html(render("Total Amount Requested", summary.totals.requested));
+    frm.get_field("total_amount").$wrapper.html(render("Total Amount Approved", summary.totals.approved));
+    frm.get_field("account_approval_buttons").$wrapper.html(render("Total Amount Posted", summary.totals.paid));
+    if (frm.doc.reference_doctype === "Trips" && summary.approval_status === "Processed") {
+      frm.add_custom_button(__("Disburse Funds"), () => frm.events.disburse_funds(frm));
+    }
+    frm.set_intro(__("Employee advances use linked native journals. A Draft journal is not a posted payment."), "blue");
   },
 
   make_payment: function () {
@@ -472,71 +495,28 @@ cur_frm.cscript.recommend_against_request = function (frm) {
 };
 
 //For approve button
-cur_frm.cscript.approve_request = function (frm) {
-  var selected = cur_frm.get_selected();
-  if (selected["requested_funds"]) {
-    frappe.confirm(
-      "Confirm: Approve selected requests?",
-      function () {
-        $.each(selected["requested_funds"], function (index, value) {
-          frappe.call({
-            method:
-              "vsd_fleet_ms.vsd_fleet_ms.doctype.requested_payment.requested_payment.approve_request",
-            freeze: true,
-            args: {
-              request_doctype: "Requested Fund Details",
-              request_docname: value,
-              user: frappe.user.full_name(),
-            },
-            callback: function (data) {
-              //alert(JSON.stringify(data));
-            },
-          });
-        });
-        location.reload();
-      },
-      function () {
-        //Do nothing
-      },
-    );
-  } else {
-    show_alert("Error: Please select requests to process.");
+async function process_selected_fund_requests(action) {
+  const selected = cur_frm.get_selected().requested_funds || [];
+  if (!selected.length) {
+    frappe.msgprint(__("Select fund rows first."));
+    return;
   }
-};
-
-//For reject button
-cur_frm.cscript.reject_request = function (frm) {
-  //cur_frm.cscript.populate_child(cur_frm.doc.reference_doctype, cur_frm.doc.reference_docname);
-  var selected = cur_frm.get_selected();
-  if (selected["requested_funds"]) {
-    frappe.confirm(
-      "Confirm: Reject selected requests?",
-      function () {
-        $.each(selected["requested_funds"], function (index, value) {
-          frappe.call({
-            method:
-              "vsd_fleet_ms.vsd_fleet_ms.doctype.requested_payment.requested_payment.reject_request",
-            freeze: true,
-            args: {
-              request_doctype: "Requested Fund Details",
-              request_docname: value,
-              user: frappe.user.full_name(),
-            },
-            callback: function (data) {
-              //alert(JSON.stringify(data));
-            },
-          });
+  frappe.confirm(__("Process the selected fund requests?"), async () => {
+    try {
+      for (const name of selected) {
+        await frappe.call({
+          method: `vsd_fleet_ms.vsd_fleet_ms.doctype.requested_payment.requested_payment.${action}_request`,
+          args: { request_docname: name },
+          freeze: true,
         });
-        location.reload();
-      },
-      function () {
-        //Do nothing
-      },
-    );
-  } else {
-    show_alert("Error: Please select requests to process.");
-  }
-};
+      }
+    } finally {
+      await cur_frm.reload_doc();
+    }
+  });
+}
+cur_frm.cscript.approve_request = () => process_selected_fund_requests("approve");
+cur_frm.cscript.reject_request = () => process_selected_fund_requests("reject");
 
 //For accounts approval
 cur_frm.cscript.accounts_approval = function (frm) {

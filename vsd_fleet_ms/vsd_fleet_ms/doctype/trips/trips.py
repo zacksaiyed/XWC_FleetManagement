@@ -93,8 +93,9 @@ class Trips(Document):
             self.requested_fund_accounts_table = []
             for row in reference_route.fixed_expenses:
                 fixed_expense_doc = frappe.get_doc("Fixed Expenses", row.expense)
-                expense_account_doc = frappe.get_doc(
-                    "Account", fixed_expense_doc.expense_account
+                expense_account_doc = (
+                    frappe.get_doc("Account", fixed_expense_doc.expense_account)
+                    if fixed_expense_doc.expense_account else None
                 )
                 payable_account_currency_doc = frappe.get_doc(
                     "Account", fixed_expense_doc.cash_bank_account
@@ -106,8 +107,9 @@ class Trips(Document):
                 new_row.request_currency = row.currency
                 new_row.request_status = "Requested"
                 new_row.expense_type = row.expense
+                new_row.fund_type = fixed_expense_doc.get("fund_type") or "Expense"
                 new_row.expense_account = fixed_expense_doc.expense_account
-                new_row.expense_account_currency = expense_account_doc.account_currency
+                new_row.expense_account_currency = expense_account_doc.account_currency if expense_account_doc else None
                 new_row.payable_account_currency = (
                     payable_account_currency_doc.account_currency
                 )
@@ -301,6 +303,17 @@ def create_vehicle_trip_from_manifest(args_array):
 def create_fund_jl(doc, row):
     doc = frappe.get_doc(json.loads(doc))
     row = frappe._dict(json.loads(row))
+    # Route from persisted source data; never trust a browser-supplied classification.
+    from vsd_fleet_ms import employee_advances
+    stored = frappe.get_doc("Requested Fund Details", row.name)
+    if stored.parent != doc.name or stored.parenttype != "Trips" or stored.parentfield != "requested_fund_accounts_table":
+        frappe.throw(_("Fund row does not belong to the selected trip."))
+    if employee_advances.is_advance(stored):
+        return employee_advances.disburse(stored.name)
+    doc = frappe.get_doc("Trips", stored.parent)
+    doc.check_permission("write")
+    frappe.has_permission("Journal Entry", "create", throw=True)
+    row = stored
     auto_submit_journal_entry = frappe.db.get_single_value("Transport Settings", "automatically_submit_created_journal_entries")
     if row.journal_entry:
         frappe.throw("Journal Entry Already Created")
