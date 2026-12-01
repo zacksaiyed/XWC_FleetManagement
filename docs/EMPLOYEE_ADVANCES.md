@@ -96,7 +96,7 @@ the guard with SQL.
 python -m unittest discover -s tests -p 'test_employee_advances_unit.py' -v
 ```
 
-20 isolated regression cases passed during preparation. These use an in-memory
+23 isolated regression cases passed during preparation. These use an in-memory
 test double and exercise the service's creation/retry decisions, mapping,
 validation, status totals, cancellation guards and adoption. Python compilation
 and JavaScript syntax checks also passed. They do **not** prove migration,
@@ -180,3 +180,13 @@ now identifies the source row and changed fields. A regression case adds a new
 pending TZS 100 row beside an adopted TZS 250,000 row without changing the paid
 row. Refresh an old Trip form after adopting links; stale forms must not erase
 newly persisted links. This correction requires migration to update metadata.
+
+## Cancellation cleanup correction
+
+After native cancellation, Reject records cancelled advance/journal identifiers
+in a Trip audit comment and clears their active child-row Link fields. The
+cancelled native documents and their Fleet Fund Row references remain intact.
+This avoids Frappe's cancelled-Link validation blocking later Trip saves. The
+historical fund row cannot be repurposed and its Trip cannot be deleted. A new
+request needs a new fund row. No migration is required for this Python-only
+correction; restart Bench after importing it.

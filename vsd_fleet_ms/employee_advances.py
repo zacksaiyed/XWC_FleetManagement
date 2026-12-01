@@ -269,15 +269,25 @@ def block_advance_delete(doc, method=None):
 
 def reject(row_name):
     require_approver()
-    row, _trip, request = lock_source(row_name)
+    row, trip, request = lock_source(row_name)
     if row.employee_advance:
         advance = frappe.get_doc(ADVANCE, row.employee_advance, for_update=True)
         if advance.docstatus != 2:
             frappe.throw(_("Cancel the linked journal/payment and Employee Advance before rejecting this fund row."))
     if row.journal_entry and frappe.db.get_value("Journal Entry", row.journal_entry, "docstatus") != 2:
         frappe.throw(_("Cancel the linked journal before rejecting this fund row."))
+    cancelled_advance, cancelled_journal = row.employee_advance, row.journal_entry
+    if cancelled_advance or cancelled_journal:
+        # Frappe rejects cancelled Link targets on subsequent saves of a
+        # submittable Trip. Keep native documents/back-references and a comment,
+        # rather than leaving invalid active links on the Trip child row.
+        trip.add_comment("Comment", _(
+            "Fund {0} rejected after native cancellation. Employee Advance: {1}; Journal Entry: {2}. "
+            "Cancelled documents are retained; active fund links cleared."
+        ).format(row.name, cancelled_advance or "-", cancelled_journal or "-"))
     frappe.db.set_value(SOURCE, row.name, {
-        "request_status": "Rejected", "approved_by": frappe.session.user, "approved_date": nowdate()
+        "request_status": "Rejected", "approved_by": frappe.session.user, "approved_date": nowdate(),
+        "employee_advance": None, "journal_entry": None,
     })
     sync_request(request)
     return "Request Updated"
@@ -297,7 +307,8 @@ def guard_trip(doc, method=None):
             if name in current and is_advance(current[name]) and (old.journal_entry or old.request_status == "Approved"):
                 frappe.throw(_("Use the reviewed adoption action for an existing approved/posted fund row."))
             continue
-        if old.request_status == "Approved" or old.employee_advance or old.journal_entry:
+        historical_advance = old.request_status == "Rejected" and frappe.db.exists(ADVANCE, {"fleet_fund_row": old.name})
+        if old.request_status == "Approved" or old.employee_advance or old.journal_entry or historical_advance:
             row = current.get(name)
             if not row or doc.company != frappe.db.get_value("Trips", doc.name, "company"):
                 frappe.throw(_("A linked advance fund row cannot be removed or moved to another company."))
@@ -326,7 +337,9 @@ def guard_trip(doc, method=None):
 
 def block_trip_removal(doc, method=None):
     for row in doc.get(FUND_TABLE) or []:
-        if is_advance(row) and (row.employee_advance or row.journal_entry):
+        if is_advance(row) and (
+            row.employee_advance or row.journal_entry or frappe.db.exists(ADVANCE, {"fleet_fund_row": row.name})
+        ):
             if method == "on_trash":
                 frappe.throw(_("Retain the trip and its linked advance history; do not delete it."))
             active_advance = row.employee_advance and frappe.db.get_value(ADVANCE, row.employee_advance, "docstatus") != 2

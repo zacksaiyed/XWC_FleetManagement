@@ -37,6 +37,7 @@ class AdvanceTests(unittest.TestCase):
             party_type="Employee", party="EMP-test", request_currency="TZS", request_amount=250000,
             request_status="Requested", payable_account="Bank-TZ", cost_center="Main-TZ")
         self.trip = Record(name="TRIP-test", company="Company-TZ", manifest="MAN-test", docstatus=0)
+        self.trip.add_comment = Mock()
         self.request = Record(name="REQ-test", company="Company-TZ", reference_doctype="Trips",
             reference_docname=self.trip.name)
         self.employee = Record(name="EMP-test", employee_name="Driver", company="Company-TZ", status="Active")
@@ -216,6 +217,9 @@ class AdvanceTests(unittest.TestCase):
         advance.docstatus = 2
         self.service.reject(self.row.name)
         self.assertEqual(self.row.request_status, "Rejected")
+        self.assertIsNone(self.row.employee_advance)
+        self.assertEqual(advance.fleet_fund_row, self.row.name)
+        self.trip.add_comment.assert_called_once()
 
     def prepared_journal(self):
         self.approved()
@@ -290,6 +294,36 @@ class AdvanceTests(unittest.TestCase):
         metadata = json.loads(path.read_text())
         field = next(f for f in metadata["fields"] if f["fieldname"] == "fund_type")
         self.assertNotIn("fetch_from", field)
+
+    def test_cancelled_documents_are_retained_and_active_links_cleared_on_reject(self):
+        journal = self.prepared_journal()
+        advance = self.records[("Employee Advance", self.row.employee_advance)]
+        advance.docstatus = journal.docstatus = 2
+        self.service.reject(self.row.name)
+        self.assertIsNone(self.row.employee_advance)
+        self.assertIsNone(self.row.journal_entry)
+        self.assertEqual(advance.fleet_fund_row, self.row.name)
+        self.assertEqual(journal.fleet_fund_row, self.row.name)
+        self.assertEqual(len(self.created), 2)
+
+    def test_trip_stays_editable_after_rejecting_a_cancelled_advance(self):
+        advance = self.approved()
+        advance.docstatus = 2
+        self.service.reject(self.row.name)
+        self.frappe.db.exists.side_effect = lambda dt, filters: dt == "Employee Advance"
+        self.trip[self.service.FUND_TABLE] = [Record(self.row)]
+        self.service.guard_trip(self.trip)
+
+    def test_rejected_historical_fund_cannot_be_repurposed(self):
+        advance = self.approved()
+        advance.docstatus = 2
+        self.service.reject(self.row.name)
+        self.frappe.db.exists.side_effect = lambda dt, filters: dt == "Employee Advance"
+        edited = Record(self.row)
+        edited.fund_type = "Expense"
+        self.trip[self.service.FUND_TABLE] = [edited]
+        with self.assertRaises(ValidationError):
+            self.service.guard_trip(self.trip)
 
 
 if __name__ == "__main__":
