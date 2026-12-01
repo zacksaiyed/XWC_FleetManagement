@@ -87,88 +87,25 @@ frappe.ui.form.on('Fuel Requests Table', {
 });
 
 
-//For approve button
-cur_frm.cscript.approve_request = function (frm) {
-    var selected = cur_frm.get_selected();
-    if (selected['requested_fuel']) {
-        frappe.confirm(
-            'Confirm: Approve selected requests?',
-            function () {
-                $.each(selected['requested_fuel'], function (index, value) {
-                    frappe.call({
-                        method: "vsd_fleet_ms.vsd_fleet_ms.doctype.fuel_requests.fuel_requests.approve_request",
-                        freeze: true,
-                        args: {
-                            request_doctype: "Fuel Requests Table",
-                            request_docname: value,
-                            user: frappe.user.full_name()
-                        },
-                        callback: function (data) {
-                            //alert(JSON.stringify(data));
-                        }
-                    });
-                });
-                frappe.call({
-                    method: "vsd_fleet_ms.vsd_fleet_ms.doctype.fuel_requests.fuel_requests.set_status",
-                    freeze: true,
-                    args: {
-                        request_doctype: "Fuel Requests Table",
-                    },
-                    callback: function (data) {
-                        //alert(JSON.stringify(data));
-                    }
-                });
-                location.reload();
-            },
-            function () {
-                //Do nothing
-            }
-        );
-    } else {
-        show_alert("Error: Please select requests to process.");
+// Wait for each server decision and its status update before reloading.
+function process_selected_fuel_requests(action) {
+    const frm = cur_frm;
+    const selected = frm.get_selected().requested_fuel || [];
+    if (!selected.length) {
+        frappe.msgprint(__("Please select requests to process."));
+        return;
     }
-};
+    frappe.confirm(__("Confirm: {0} selected fuel requests?", [action]), async () => {
+        for (const name of selected) {
+            await frappe.call({
+                method: `vsd_fleet_ms.vsd_fleet_ms.doctype.fuel_requests.fuel_requests.${action}_request`,
+                freeze: true,
+                args: { request_docname: name }
+            });
+        }
+        await frm.reload_doc();
+    });
+}
 
-//For reject button
-cur_frm.cscript.reject_request = function (frm) {
-    //cur_frm.cscript.populate_child(cur_frm.doc.reference_doctype, cur_frm.doc.reference_docname);
-    var selected = cur_frm.get_selected();
-    if (selected['requested_fuel']) {
-        frappe.confirm(
-            'Confirm: Reject selected requests?',
-            function () {
-                $.each(selected['requested_fuel'], function (index, value) {
-                    frappe.call({
-                        method: "vsd_fleet_ms.vsd_fleet_ms.doctype.fuel_requests.fuel_requests.reject_request",
-                        freeze: true,
-                        args: {
-                            request_doctype: "Fuel Requests Table",
-                            request_docname: value,
-                            user: frappe.user.full_name()
-                        },
-                        callback: function (data) {
-                            //alert(JSON.stringify(data));
-                        }
-                    });
-                });
-                frappe.call({
-                    method: "vsd_fleet_ms.vsd_fleet_ms.doctype.fuel_requests.fuel_requests.set_status",
-                    freeze: true,
-                    args: {
-                        request_doctype: "Fuel Requests Table",
-                    },
-                    callback: function (data) {
-                        //alert(JSON.stringify(data));
-                    }
-                });
-                location.reload();
-            },
-            function () {
-                //Do nothing
-            }
-        );
-    } else {
-        show_alert("Error: Please select requests to process.");
-    }
-};
-
+cur_frm.cscript.approve_request = () => process_selected_fuel_requests("approve");
+cur_frm.cscript.reject_request = () => process_selected_fuel_requests("reject");

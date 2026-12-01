@@ -12,6 +12,10 @@ from frappe.model.mapper import get_mapped_doc
 from frappe.utils import nowdate
 
 class FuelRequests(Document):
+    def validate(self):
+        from vsd_fleet_ms.fuel_requests import validate_request
+        validate_request(self)
+
     def onload(self):
         trip = frappe.get_doc(self.reference_doctype, self.reference_docname)
         if not self.main_route:
@@ -167,64 +171,25 @@ class FuelRequests(Document):
         if hasattr(self, "__setup__"):
             self.__setup__()
 
-@frappe.whitelist(allow_guest=True)
+@frappe.whitelist()
 def set_status(doc):
-    parent_doc_name = frappe.db.get_value("Fuel Requests Table", doc, "parent")
-    fuel_requests = frappe.db.sql(
-        """SELECT name, status FROM `tabFuel Requests Table` WHERE parent = %(parent_name)s""",
-        {"parent_name": parent_doc_name},
-        as_dict=1,
-    )
-
-    processed_requests = 0
-    status = "Fully Processed"
-
-    for request in fuel_requests:
-        if request.status not in ["Approved", "Rejected"]:
-            status = "Partially Processed"
-        else:
-            processed_requests = processed_requests + 1
-
-    parent_request_name = frappe.db.get_value(
-        "Fuel Request", {"reference_docname": parent_doc_name}
-    )
-    parent_request_doc = frappe.get_doc("Fuel Requests", parent_request_name)
-    if 0 == processed_requests:
-        parent_request_doc.db_set("status", "Waiting Approval")
-    else:
-        parent_request_doc.db_set("status", status)
+    from vsd_fleet_ms.fuel_requests import source_context, sync_status, validate_row
+    trip, row, request = source_context(doc)
+    validate_row(trip, row, request)
+    sync_status(trip, request)
 
 
-@frappe.whitelist(allow_guest=True)
-def approve_request(**args):
-    args = frappe._dict(args)
-
-    # Timestamp
-    ts = time.time()
-    timestamp = datetime.datetime.fromtimestamp(ts).strftime("%Y-%m-%d %H:%M:%S")
-
-    doc = frappe.get_doc("Fuel Requests Table", args.request_docname)
-    doc.db_set("status", "Approved")
-    doc.db_set("approved_by", args.user)
-    doc.db_set("approved_date", timestamp)
-    # set_status(args.request_docname)
-    return "Request Updated"
+@frappe.whitelist()
+def approve_request(request_docname, **args):
+    from vsd_fleet_ms.fuel_requests import decide
+    return decide(request_docname, "Approved")
 
 
-@frappe.whitelist(allow_guest=True)
-def reject_request(**args):
-    args = frappe._dict(args)
+@frappe.whitelist()
+def reject_request(request_docname, **args):
+    from vsd_fleet_ms.fuel_requests import decide
+    return decide(request_docname, "Rejected")
 
-    # Timestamp
-    ts = time.time()
-    timestamp = datetime.datetime.fromtimestamp(ts).strftime("%Y-%m-%d %H:%M:%S")
-
-    doc = frappe.get_doc("Fuel Requests Table", args.request_docname)
-    doc.db_set("status", "Rejected")
-    doc.db_set("approved_by", args.user)
-    doc.db_set("approved_date", timestamp)
-    # set_status(args.request_docname)
-    return "Request Updated"
 
 @frappe.whitelist()
 def make_stock_entry(source_name, target_doc=None):

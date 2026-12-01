@@ -236,6 +236,14 @@ frappe.ui.form.on('Truck Trip Location Update', {
 	}
 });
 frappe.ui.form.on('Fuel Requests Table', {
+    fuel_request_history_add(frm, cdt, cdn) {
+        frappe.db.get_value("Company", frm.doc.company, "default_currency").then(r => {
+            const row = locals[cdt] && locals[cdt][cdn];
+            if (row && row.__islocal && r.message) {
+                frappe.model.set_value(cdt, cdn, "currency", r.message.default_currency);
+            }
+        });
+    },
 	create_purchase_order: (frm, cdt, cdn) => {
         const row = locals[cdt][cdn];
         if (row.purchase_order || row.status != "Approved") return;

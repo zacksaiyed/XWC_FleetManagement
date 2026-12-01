@@ -163,6 +163,8 @@ class Trips(Document):
         self.validate_main_route_inputs()
 
     def validate_fuel_requests(self):
+        from vsd_fleet_ms.fuel_requests import prepare_rows, validate_request
+        prepare_rows(self)
         make_request = False
 
         # Check main trip
@@ -184,6 +186,7 @@ class Trips(Document):
 
             if existing_fuel_request:
                 doc = frappe.get_doc("Fuel Requests", existing_fuel_request)
+                validate_request(doc, self)
                 doc.db_set("modified", timestamp)
                 if "Fully Processed" == doc.status:
                     doc.db_set("status", "Partially Processed")
@@ -191,10 +194,12 @@ class Trips(Document):
                 fuel_request = frappe.new_doc("Fuel Requests")
                 fuel_request.update(
                     {
-                        "truck_plate_number": self.get("vehicle_plate_number"),
+                        "company": self.company,
+                        "truck_plate_number": self.get("truck_licence_plate"),
                         "customer": self.get("customer"),
-                        "truck": self.get("vehicle_plate_number"),
-                        "truck_driver": self.get("driver"),
+                        "truck": self.truck_number,
+                        "truck_driver": self.assigned_driver,
+                        "driver_name": self.driver_name,
                         "reference_doctype": "Trips",
                         "reference_docname": self.name,
                         "status": "Waiting Approval",
@@ -494,39 +499,14 @@ def create_stock_out_entry(doc, fuel_stock_out):
 
 @frappe.whitelist()
 def create_purchase_order(request_doc, item):
-    # frappe.throw(request_doc)
-    item = frappe._dict(json.loads(item))
+    # Retain the existing UI contract; only document identities are accepted.
+    # Company, price, quantity and supplier come from the saved, locked row.
     request_doc = frappe._dict(json.loads(request_doc))
-    set_warehouse = frappe.get_value(
-        "Truck", request_doc.truck_number, "trans_ms_fuel_warehouse"
-    )
-    if not set_warehouse:
-        frappe.throw(_("Fuel Stock Warehouse not set in Truck"))
-    if item.purchase_order:
-        frappe.throw(_("Purchase Order is already exists"))
-    doc = frappe.new_doc("Purchase Order")
-    doc.company = request_doc.company
-    doc.department = item.supplier
-    doc.supplier = item.supplier
-    doc.currency = item.currency
-    if item.transaction_date:
-        doc.transaction_date = item.transaction_date
-        doc.schedule_date = item.transaction_date
-    else:
-        doc.schedule_date = nowdate()
-    # doc.docstatus = 1
-    doc.set_warehouse = set_warehouse
-    new_item = doc.append("items", {})
-    new_item.item_code = item.item_code
-    new_item.qty = item.quantity
-    new_item.rate = item.cost_per_litre
-    new_item.source_name = "fuel_requests"
-    set_dimension(request_doc, doc)
-    set_dimension(request_doc, doc, tr_child=new_item)
-    doc.insert(ignore_permissions=True)
-    frappe.msgprint(_("Purchase Order {0} is created").format(doc.name))
-    frappe.set_value(item.doctype, item.name, "purchase_order", doc.name)
-    return doc.name
+    item = frappe._dict(json.loads(item))
+    from vsd_fleet_ms.fuel_requests import create_purchase_order as create_fuel_po
+    name = create_fuel_po(request_doc.name, item.name)
+    frappe.msgprint(_("Purchase Order {0} is created").format(name))
+    return name
 
 
 @frappe.whitelist()
